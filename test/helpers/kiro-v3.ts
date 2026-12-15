@@ -28,6 +28,8 @@ export const FOLLOWUP = load('followup.json');
 export const SIGNED_OUT = load('signed-out.json');
 export const AGENT_FILE_BYTES = readFileSync(join(DIR, 'agent-file.json'));
 export const LOG_LINE = readFileSync(join(DIR, 'kiro-log-line.txt'), 'utf8');
+/** The user-agent line of a 3.10.3 leg on an account with `user_agent_refactoring_enabled` (2026-12-15). */
+export const LOG_LINE_3_10 = readFileSync(join(DIR, 'kiro-log-line-3.10.3.txt'), 'utf8');
 /** The model the recordings pinned (no effort levels). */
 export const V3_MODEL = 'deepseek-3.2';
 export const V3_NONCE = 'c0ffee00000b';
@@ -99,8 +101,15 @@ export function usedToolsOf(steps: readonly Step[]): string[] {
   return seen;
 }
 
-/** A messages.jsonl synthesized from a step list: the model note, every call and its result, the credit split. */
-export function messagesFor(steps: readonly Step[], opts: { model?: string; notes?: string[]; delegated?: number; creditSplit?: boolean; drop?: string[]; rename?: Record<string, string> } = {}): Json[] {
+/**
+ * A messages.jsonl synthesized from a step list: the model note, every call and its result, the credit split.
+ * `stepOf` gives a call the `responseMessageId` of the model step it was sent in (none: the row carries no step).
+ * `ranFailed` is the `tool_result` status of a call that ran and failed: `approved` (the default) or 3.10.3's `failed`.
+ */
+export function messagesFor(
+  steps: readonly Step[],
+  opts: { model?: string; notes?: string[]; delegated?: number; creditSplit?: boolean; drop?: string[]; rename?: Record<string, string>; stepOf?: Record<string, string>; ranFailed?: 'approved' | 'failed' } = {},
+): Json[] {
   const notes = opts.notes ?? [opts.model ?? V3_MODEL];
   const rows: Json[] = notes.map((m, i) => ({ id: `note-${i}`, timestamp: '2026-11-18T20:10:47.466Z', payload: { type: 'agent_note', content: `<session_context>\nThe current model is ${m}.\n</session_context>` } }));
   const titles = new Map<string, string>();
@@ -120,9 +129,11 @@ export function messagesFor(steps: readonly Step[], opts: { model?: string; note
   }
   for (const [id, title] of titles) {
     if (opts.drop?.includes(id)) continue;
-    rows.push({ id: `${id}-call`, payload: { type: 'tool_call', toolCallId: id, toolName: opts.rename?.[id] ?? TITLE_NAMES[title] ?? title, status: 'pending', title } });
+    const step = opts.stepOf?.[id];
+    rows.push({ id: `${id}-call`, payload: { type: 'tool_call', toolCallId: id, toolName: opts.rename?.[id] ?? TITLE_NAMES[title] ?? title, status: 'pending', title, ...(step !== undefined ? { responseMessageId: step } : {}) } });
     const done = terminal.get(id);
-    if (done !== undefined) rows.push({ id: `${id}-result`, payload: { type: 'tool_result', toolCallId: id, success: done === 'completed', status: rejected.has(id) ? 'denied' : 'approved', title } });
+    const status = rejected.has(id) ? 'denied' : done === 'failed' ? (opts.ranFailed ?? 'approved') : 'approved';
+    if (done !== undefined) rows.push({ id: `${id}-result`, payload: { type: 'tool_result', toolCallId: id, success: done === 'completed', status, title } });
   }
   if (opts.creditSplit !== false) rows.push({ id: 'split', payload: { type: 'session_metadata', key: 'creditSplit', value: { main: 0.2, delegated: opts.delegated ?? 0, auxiliary: 0.006 } } });
   rows.push({ id: 'end', payload: { type: 'turn_end', stopReason: 'end_turn' } });

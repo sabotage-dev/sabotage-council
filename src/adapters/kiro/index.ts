@@ -60,6 +60,7 @@ export {
   kiroV3Ran,
   legVersions,
   noPresets,
+  usedToolsExpected,
 } from './v3.js';
 
 /*
