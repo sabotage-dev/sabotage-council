@@ -464,12 +464,14 @@ describe('contaminated (P11 row)', () => {
     expect(run.failed).toEqual(['messages-calls']);
   });
 
-  it.each<[string, Json]>([
-    ['a call the stream completed', { status: 'failed', success: false }],
-    ['a call it also calls a success', { status: 'failed', success: true }],
-  ])('a `failed` tool_result for %s', async (_what, result) => {
-    const failedRead = call('t1', 'Read File', 'read', { path: 'NOTES.md' }, { locations: [{ path: '${CWD}/NOTES.md' }], failed: result['success'] === true, output: 'x' });
-    const steps = turn(failedRead);
+  // `success: undefined` leaves the field out of the written row (PR #15 round 1).
+  it.each<[string, boolean, Json]>([
+    ['a call the stream completed', false, { status: 'failed', success: false }],
+    ['a call it also calls a success', true, { status: 'failed', success: true }],
+    ['a call with no success field', true, { status: 'failed', success: undefined }],
+  ])('a `failed` tool_result for %s', async (_what, streamFailed, result) => {
+    const read = call('t1', 'Read File', 'read', { path: 'NOTES.md' }, { locations: [{ path: '${CWD}/NOTES.md' }], failed: streamFailed, output: 'x' });
+    const steps = turn(read);
     const messages = messagesFor(steps).map((r) => {
       const p = r['payload'] as Json;
       return p['type'] === 'tool_result' ? { ...r, payload: { ...p, ...result } } : r;

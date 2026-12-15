@@ -542,8 +542,8 @@ export function legVersions(kiroHome: string): { versions: string[]; kas: string
 
 /**
  * The `usedTools` list kiro should report for the calls the client saw, in the stream's order: each tool once per
- * model step, in the order first called (measured on 3.10.3). A call with no recorded step is a step of its own, so a
- * leg whose `messages.jsonl` records no steps is held to one entry per call.
+ * model step, in the order first called (3.10.3; the order within a step rests on one leg). A call with no recorded
+ * step is a step of its own, so a leg whose `messages.jsonl` records no steps is held to one entry per call.
  */
 export function usedToolsExpected(calls: ReadonlyArray<{ name: string; step: string | null }>): string[] {
   const out: string[] = [];

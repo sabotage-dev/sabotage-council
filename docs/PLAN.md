@@ -1133,9 +1133,10 @@ the failure classes below.
     title call outside the turn, recorded beside it. A `creditSplit.delegated` above zero means kiro handed work
     to another agent, whose tool calls the stream does not show, so it is `contaminated` (measured: `0`);
   - every entry of `promptTurnSummaries[].usedTools`, in order, matched to the `tool_call`s the client saw, each
-    tool once per model step. A step is the calls that share a `responseMessageId` in `messages.jsonl`, and a call
-    with none is a step of its own (measured on 3.10.3: seven reads sent in three steps are three `read_file`;
-    every 3.5.0 recording has one call per step, so there the match is one for one). The names map by title
+    tool once per model step. A step is a run of calls, in the stream's order, that share a `responseMessageId`
+    in `messages.jsonl`; a call with none is a step of its own, and ends the run before it (measured on 3.10.3:
+    seven reads sent in three steps are three `read_file`; every 3.5.0 recording has one call per step, so there
+    the match is one for one). The names map by title
     (`read_file` to `Read File`, `grep_search` to `Grep Search`, `list_directory` to `List Directory`,
     `file_search` to `File Search`, `load_resource` to `Load Resource`). An extra, missing or unmatched name is
     `contaminated`.
@@ -1149,9 +1150,10 @@ the failure classes below.
     - `autopilot` = `false`.
   - `messages.jsonl` beside it. It must hold at least one `agent_note` reading "The current model is <id>.",
     and every such note, the last included, must name the pin. Its `tool_call` entries must agree with the
-    stream's by id and name, and its `tool_result` status with the stream's terminal status (`approved` with
-    `completed`, `denied` with `failed` after the client's rejection, and, measured on 3.10.3, `failed` with
-    `failed` and `success: false` for a call that ran and failed, never one the client rejected).
+    stream's by id and name, and its `tool_result` status with the stream's terminal status: `approved` with
+    `completed` when `success` is true and with `failed` otherwise, never for a call the client rejected; `denied`
+    with `failed` after the client's rejection; and, measured on 3.10.3, `failed` with `failed` and `success: false`
+    for a call that ran and failed, never one the client rejected.
   - Both preset stores, re-read: each missing or with no presets. A store the leg created is allowed only when
     empty.
 
@@ -2433,8 +2435,9 @@ sign-in) and two probe legs through the built adapter (0.33 credits):
   store held one of the two). Preflight read only the Builder ID row and reported the GitHub login as not logged
   in. It now reads either.
 - **User agent.** The GitHub account's legs logged `KiroCLI/3.10.3 md/clientName-sabotage-council KAS/0.66.168`
-  (its feature flags include `user_agent_refactoring_enabled`); the Builder ID account's legs logged the 3.5.0
-  form. `leg-version` found no version in the first form and failed on all six of those legs.
+  (its feature flags include `user_agent_refactoring_enabled`); the Builder ID account's legs, on 3.10.0 and
+  3.10.3, logged the plain `KiroCLI/<version> KAS/<version>` form that 3.5.0 logs. `leg-version` found no version
+  in the first form and failed on all six of those legs.
 - **`usedTools`.** One entry per tool per model step. The 37 legs with one call per step matched one for one; the
   five with several calls in a step did not, and four of them are explained by the steps in `messages.jsonl`
   (`responseMessageId`). The fifth called tools kiro does not offer, which carry no step. A probe leg with two

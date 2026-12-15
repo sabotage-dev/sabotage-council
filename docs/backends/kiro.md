@@ -134,8 +134,8 @@ all.
 **v3.** From the stream: every pin held and none changed after the prompt; no later tool tags, presets or steering
 that would fail the gate; no notification after the prompt naming another model or a fallback (`model`); a
 successful turn completion and an `end_turn`; the tools kiro says it used, matched to the calls the client saw, each
-tool once per model step (a step is the calls that share a `responseMessageId` in `messages.jsonl`; with one call per
-step that is one for one); credits summed from the turn summaries, with kiro's `creditSplit` beside them (a
+tool once per model step (a step is a run of calls that share a `responseMessageId` in `messages.jsonl`; with one
+call per step that is one for one); credits summed from the turn summaries, with kiro's `creditSplit` beside them (a
 `delegated` share above zero means work the stream does not show, so the leg fails). After kiro exits, from the leg's
 `KIRO_HOME`: exactly one `sessions/*/<session>/session.json` with the council agent, the pinned model named by the
 client, the root as its only root and workspace, and autopilot off; `messages.jsonl` beside it naming the pinned model
@@ -241,6 +241,6 @@ A monthly request limit ends a Kiro seat until the month resets: give it a fallb
 - No recorded run uses `KIRO_API_KEY`; the measured runs used a separate personal login (`auth_home`).
 - On 3.10 and 3.11: nothing is declared, so no canary, decoy run or `seats test` was repeated there; a model step in
   which a tool is called again after another tool (the adapter expects each tool once per step); a token store
-  holding both a Builder ID row and a social sign-in row (the Builder ID row is read); a social sign-in other than
-  GitHub; and whether the agent file kiro's own `agent upgrade` writes on these versions would offer the search tools
+  holding both a Builder ID row and a social sign-in row (the Builder ID row is read, so a stale one would hide a
+  live social sign-in); a social sign-in other than GitHub; and whether the agent file kiro's own `agent upgrade` writes on these versions would offer the search tools
   again.

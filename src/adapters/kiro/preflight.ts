@@ -74,7 +74,8 @@ export interface TokenState {
  * `refresh_token` is a non-empty string leave the query, so no token value ever reaches the engine. A value that is
  * not JSON fails `json_type` ("malformed JSON"). Measured on 3.10.3, key names and these two fields only: a Builder ID
  * login is the row `kirocli:odic:token`, and a GitHub sign-in is the row `kirocli:social:token`, with the same two
- * fields. Either row is a sign-in. Each measured store held one of them; were both there, the Builder ID row is read.
+ * fields. Either row is a sign-in. Each measured store held one of them; were both there, the Builder ID row is read
+ * whatever its state, so a stale one would hide a live social sign-in (not seen; PR #15 round 1).
  */
 const TOKEN_STATE_SQL = `SELECT
   typeof(value) = 'text' AS is_text,
