@@ -72,7 +72,9 @@ export interface TokenState {
 /**
  * The login state, computed inside SQLite: only the row's `expires_at` (when it is a string) and whether its
  * `refresh_token` is a non-empty string leave the query, so no token value ever reaches the engine. A value that is
- * not JSON fails `json_type` ("malformed JSON").
+ * not JSON fails `json_type` ("malformed JSON"). Measured on 3.10.3, key names and these two fields only: a Builder ID
+ * login is the row `kirocli:odic:token`, and a GitHub sign-in is the row `kirocli:social:token`, with the same two
+ * fields. Either row is a sign-in. Each measured store held one of them; were both there, the Builder ID row is read.
  */
 const TOKEN_STATE_SQL = `SELECT
   typeof(value) = 'text' AS is_text,
@@ -81,11 +83,13 @@ const TOKEN_STATE_SQL = `SELECT
   CASE WHEN typeof(value) <> 'text' THEN 0
        WHEN json_type(value, '$.refresh_token') = 'text' AND length(json_extract(value, '$.refresh_token')) > 0 THEN 1
        ELSE 0 END AS has_refresh
-FROM auth_kv WHERE key = 'kirocli:odic:token'`;
+FROM auth_kv WHERE key IN ('kirocli:odic:token', 'kirocli:social:token')
+ORDER BY key = 'kirocli:odic:token' DESC LIMIT 1`;
 
 /**
- * Reads the login state from the token store: the `kirocli:odic:token` row's `expires_at` and whether its
- * `refresh_token` is non-empty, selected in SQL (TOKEN_STATE_SQL). No token value is read, returned or logged.
+ * Reads the login state from the token store: the sign-in row's (`kirocli:odic:token`, else `kirocli:social:token`)
+ * `expires_at` and whether its `refresh_token` is non-empty, selected in SQL (TOKEN_STATE_SQL). No token value is
+ * read, returned or logged.
  */
 export function readTokenState(storePath: string, now = Date.now()): TokenState {
   const none = (problem: string): TokenState => ({ present: false, expiresAt: null, expired: null, refreshToken: false, problem });
