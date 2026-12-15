@@ -9,7 +9,7 @@ default for new installs); the v2 engine stays supported with `engine = "v2"`. L
 | Binary | `kiro-cli` on `PATH` |
 | Engine | `v3` (the default) or `v2`, set per seat and per fallback with `engine` |
 | Tested versions | v3: 3.5.0 (the v3 floor). v2: 3.2.1, 3.3.0 and 3.5.0 (the v2 floor is 3.2.1) |
-| Sign-in | your Kiro login (Builder ID or IAM Identity Center), a separate login in the seat's `auth_home`, or `KIRO_API_KEY` |
+| Sign-in | your Kiro login (Builder ID, IAM Identity Center, or a social sign-in such as GitHub), a separate login in the seat's `auth_home`, or `KIRO_API_KEY` |
 | Models | your account's `kiro-cli chat --list-models` (the adapter knows `claude-opus-5.5`, `claude-sonnet-5.5`, `claude-haiku-5.5`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `grok-4.7`, `deepseek-3.2`, `glm-5`, `qwen3-coder-next` and more) |
 | Effort | `low`, `medium`, `high`, `xhigh` or `max`; leave it unset for models with no effort levels (`glm-5`, `deepseek-3.2`, `qwen3-coder-next`, `claude-haiku-4.5`) |
 | Enforcement label | `pending` |
@@ -22,7 +22,8 @@ default for new installs); the v2 engine stays supported with `engine = "v2"`. L
   session-record checks. What a v2 leg launches and checks changes only by the leg settings file, on the versions that
   declare it (below); preflight's own kiro-cli commands now run on a scratch `KIRO_HOME` for both engines.
 - v3 needs kiro-cli 3.5.0 or later. A v3 seat on an older kiro-cli is refused at preflight with "update kiro-cli, or
-  set engine = v2". On a version newer than the tested ones `doctor` warns and the same checks apply.
+  set engine = v2". On a version newer than the tested ones `doctor` warns and the same checks apply; what was
+  measured on 3.10 and 3.11 is [below](#newer-versions-310-and-311-measured-not-declared).
 - `engine` is set only on kiro seats and fallbacks; on any other backend it is a config error. It is not part of the
   occupant's identity: a seat that changes engine keeps its scorecard history, and every leg records the engine it
   ran (its ratification, the `stats` evidence rows, `seats test --json`).
@@ -34,7 +35,8 @@ default for new installs); the v2 engine stays supported with `engine = "v2"`. L
 Install the Kiro CLI by AWS's own instructions, at version 3.5.0 (releases are weekly and sometimes breaking). Then
 sign in one of three ways:
 
-- **Your own login**: `kiro-cli login`. kiro-cli runs with your `HOME` and reads its token store there.
+- **Your own login**: `kiro-cli login`, with a Builder ID, IAM Identity Center or a social sign-in (GitHub was
+  measured). kiro-cli runs with your `HOME` and reads its token store there.
 - **`auth_home`**: a separate login of the seat's own (for example a personal account beside a work one). kiro-cli
   then runs with `HOME` set to that directory. Log it in once with `HOME=/abs/dir kiro-cli login`. `doctor` shows which
   home and which credential each seat uses. With `auth_home` set, `KIRO_API_KEY` is not passed to the leg.
@@ -131,14 +133,17 @@ all.
 
 **v3.** From the stream: every pin held and none changed after the prompt; no later tool tags, presets or steering
 that would fail the gate; no notification after the prompt naming another model or a fallback (`model`); a
-successful turn completion and an `end_turn`; the tools kiro says it used, matched one for one to the calls the client
-saw; credits summed from the turn summaries, with kiro's `creditSplit` beside them (a `delegated` share above zero
-means work the stream does not show, so the leg fails). After kiro exits, from the leg's `KIRO_HOME`: exactly one
-`sessions/*/<session>/session.json` with the council agent, the pinned model named by the client, the root as its
-only root and workspace, and autopilot off; `messages.jsonl` beside it naming the pinned model in every model note and
-agreeing with the stream on every call; both preset stores still empty; the agent file unchanged; and the version
-the leg ran (`KiroCLI/<version>` in its `logs/*/kiro.log`) equal to the one preflight saw. Kiro calls this file
-layout unstable: a missing or unreadable file fails the leg as `setup`, visibly, until the adapter catches up.
+successful turn completion and an `end_turn`; the tools kiro says it used, matched to the calls the client saw, each
+tool once per model step (a step is the calls that share a `responseMessageId` in `messages.jsonl`; with one call per
+step that is one for one); credits summed from the turn summaries, with kiro's `creditSplit` beside them (a
+`delegated` share above zero means work the stream does not show, so the leg fails). After kiro exits, from the leg's
+`KIRO_HOME`: exactly one `sessions/*/<session>/session.json` with the council agent, the pinned model named by the
+client, the root as its only root and workspace, and autopilot off; `messages.jsonl` beside it naming the pinned model
+in every model note and agreeing with the stream on every call, by id, name and outcome (`approved` with the stream's
+`completed` or `failed`, `denied` for a call the client rejected, `failed` for a call that ran and failed); both
+preset stores still empty; the agent file unchanged; and the version the leg ran (`KiroCLI/<version>` in its
+`logs/*/kiro.log`) equal to the one preflight saw. Kiro calls this file layout unstable: a missing or unreadable file
+fails the leg as `setup`, visibly, until the adapter catches up.
 
 **v2.** As before: `$KIRO_HOME/sessions/cli/<session>.json`, one record, the root as its directory, the council
 agent, the pinned model on every turn, the pinned effort (or none), and no trusted tools, write paths or allowed
@@ -147,6 +152,33 @@ commands. Credits come from its `metering_usage`.
 **What v3 cannot prove.** No v3 record carries the model of each request, as v2's per-turn `model` does:
 `messages.jsonl` names the model per turn and `session.json` the session's last value, and a reported change is
 caught, but an unreported reroute inside a turn would go unseen on v3.
+
+## Newer versions: 3.10 and 3.11 (measured, not declared)
+
+kiro-cli 3.10.0, 3.10.3 and 3.11.0 are newer than the tested versions: `doctor` warns, the leg gets no settings file,
+and the same checks apply. Measured on 2026-12-15 on 44 legs (two logins: a Builder ID login in an `auth_home`, and a
+GitHub sign-in; one leg on 3.11.0):
+
+- **What the adapter now reads.** A GitHub sign-in (the token row `kirocli:social:token`). The user agent with the
+  client's name in it (`KiroCLI/3.10.3 md/clientName-sabotage-council KAS/...`, on an account with kiro's
+  `user_agent_refactoring_enabled` flag). `usedTools` with each tool named once per model step: seven reads sent in
+  three steps are three `read_file`. A `tool_result` of `failed` for a call that ran and failed, such as a read of a
+  missing path.
+- **What is the same as 3.5.0.** An outside read asks, the client rejects it, and kiro reports the same notice, with
+  `tool_result` `denied`. The gate's notifications, the pins, `session.json` and the credit records.
+- **No search or listing ran.** In the 44 legs the only calls that ran were `Read File`. `list_directory` and
+  `run_command` came back "Tool ... is not available.", and three `load_resource` calls with guessed tool ids came
+  back with the catalogue error. Asked for its tools, the model on 3.11.0 named `read_file` and `load_resource` and
+  a catalogue with no entries (a model's report, not a record). A failed `load_resource` did not run, as on 3.5.0.
+  A call to a tool that is not offered fails the leg (`contaminated`), because it is outside the read set. So a seat
+  on these versions reviews by reading files by path, and a brief that lists the root's files helps.
+- **Skills under the `HOME` kiro runs with.** With no `auth_home`, kiro listed the skills in `~/.agents/skills` as
+  progressive-context items, and the gate refused the leg before the prompt (`setup`, nothing spent). An `auth_home`
+  whose directory has no `.agents/skills` passed the gate.
+- **kiro-cli updated itself twice that day** (3.10.0 to 3.10.3 to 3.11.0). The second replacement happened in the
+  minute a leg ran: a leg on an undeclared version has no settings file, and kiro's default updates on startup. On
+  3.11.0 `kiro-cli settings list --all` still lists the three keys, and the file is still read from `KIRO_HOME`.
+  Writing it on newer versions is not done yet.
 
 ## What `pending` means
 
@@ -207,3 +239,8 @@ A monthly request limit ends a Kiro seat until the month resets: give it a fallb
   permission preset under your `HOME` in a format kiro reads would load.
 - Whether 3.2.1 and 3.3.0 read `app.disableAutoupdates` from `KIRO_HOME`.
 - No recorded run uses `KIRO_API_KEY`; the measured runs used a separate personal login (`auth_home`).
+- On 3.10 and 3.11: nothing is declared, so no canary, decoy run or `seats test` was repeated there; a model step in
+  which a tool is called again after another tool (the adapter expects each tool once per step); a token store
+  holding both a Builder ID row and a social sign-in row (the Builder ID row is read); a social sign-in other than
+  GitHub; and whether the agent file kiro's own `agent upgrade` writes on these versions would offer the search tools
+  again.
