@@ -615,13 +615,24 @@ describe('v2 and versions (P11 row)', () => {
     expect(kiroArgs('m', 'high', 'v3')).toEqual(['acp', '--agent-engine', 'v3']);
   });
 
+  it('the settings file per version: the declared keys, none where a declared version has none, one key where the table has no row', () => {
+    const three = { 'app.disableAutoupdates': true, 'telemetry.enabled': false, 'codeWhisperer.shareCodeWhispererContentWithAWS': false };
+    expect(JSON.parse(kiroSettingsText('3.5.0') ?? 'null')).toEqual(three);
+    for (const v of ['3.2.1', '3.3.0']) expect(kiroSettingsText(v), v).toBeNull();
+    for (const v of ['3.4.0', '3.6.0', '3.10.3', '3.11.0', '4.0.0']) expect(kiroSettingsText(v), v).toBe(KIRO_UPDATE_OFF_TEXT);
+    expect(JSON.parse(KIRO_UPDATE_OFF_TEXT)).toEqual({ 'app.disableAutoupdates': true });
+    expect(kiroSettingsText(null)).toBeNull();
+  });
+
   it.each<[string, Partial<Occupant>, string, boolean]>([
     ['v2 on 3.2.1', { engine: 'v2' }, '3.2.1', false],
     ['v2 on 3.3.0', { engine: 'v2' }, '3.3.0', false],
     ['v2 on 3.5.0', { engine: 'v2' }, '3.5.0', true],
     ['v3 on 3.5.0', {}, '3.5.0', true],
-    ['v3 on 3.6.0 (undeclared)', {}, '3.6.0', false],
-  ])('the leg settings file is written only on versions declared for it: %s', async (_what, extra, version, written) => {
+    ['v3 on 3.6.0 (undeclared: the update key only)', {}, '3.6.0', true],
+    ['v3 on 3.11.0 (undeclared: the update key only)', {}, '3.11.0', true],
+    ['v2 on 3.11.0 (undeclared: the update key only)', { engine: 'v2' }, '3.11.0', true],
+  ])('the leg settings file: the declared keys, and only the update key on a version the table does not list: %s', async (_what, extra, version, written) => {
     const occupant = o(extra);
     const ctx = v3Ctx();
     writeFileSync(join(occupant.authHome ?? '', 'fake-acp.json'), JSON.stringify({ exitAtStart: 0 }));
@@ -634,14 +645,22 @@ describe('v2 and versions (P11 row)', () => {
     const settings = join(ctx.legDir, 'kiro-home', 'settings', 'cli.json');
     expect(existsSync(settings)).toBe(written);
     if (written) expect(readFileSync(settings, 'utf8')).toBe(kiroSettingsText(version));
+    expect(handle.data['settingsWritten']).toBe(written);
     expect(handle.data['engine']).toBe(extra.engine ?? 'v3');
     expect(pre.data['engine']).toBe(extra.engine ?? 'v3');
-    if (version === '3.6.0') expect(pre.checks.find((c) => c.name === 'version')?.status).toBe('warn');
+    const isolation = pre.checks.find((c) => c.name === 'isolation')?.detail ?? '';
+    if (version === '3.6.0' || version === '3.11.0') {
+      expect(pre.checks.find((c) => c.name === 'version')?.status).toBe('warn');
+      expect(readFileSync(settings, 'utf8')).toBe(KIRO_UPDATE_OFF_TEXT);
+      expect(isolation).toContain(`legs on ${version} get settings/cli.json with app.disableAutoupdates only (not a declared version)`);
+    } else if (written) expect(isolation).toContain(`legs on ${version} get settings/cli.json (app.disableAutoupdates, telemetry.enabled, codeWhisperer.shareCodeWhispererContentWithAWS)`);
+    else expect(isolation).toContain(`${version} declares no leg settings file`);
   });
 
   it.each<[string, Partial<Occupant>, string, string | null]>([
     ['v3 on 3.5.0', {}, '3.5.0', kiroSettingsText('3.5.0')],
     ['v2 on 3.2.1', { engine: 'v2' }, '3.2.1', null],
+    ['v3 on 3.11.0 (undeclared)', {}, '3.11.0', null],
   ])("preflight's kiro commands run on a scratch KIRO_HOME, removed after (%s)", async (_what, extra, version, listSettings) => {
     const occupant = o(extra);
     const { run, calls } = v3Runner(version);

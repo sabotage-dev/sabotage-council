@@ -762,8 +762,8 @@ Per-backend hazards the adapters handle (each one was found in the research or m
     `--model` and `--effort` launch flags, ratified from the v2 session record). P11 makes v3 the default, as
     Kiro's own default for new installs, and keeps v2 as `engine = "v2"` (D18). The ratifier is per engine: v2
     credits are `metering_usage`, v3 credits are `promptTurnSummaries[].usage`.
-  - The CLI updates itself on startup unless `app.disableAutoupdates` is set. Legs and preflight set it on the
-    versions declared for it (4.6).
+  - The CLI updates itself on startup unless `app.disableAutoupdates` is set. Preflight always sets it; legs set
+    it on the versions declared for it and on any version the table does not list (4.6).
   - `KIRO_HOME` isolation held on 3.2.1 (v2, P3) and on 3.5.0 v3 (P11, one decoy run). Decoy `.kiro` steering,
     agents (one with the council agent's name), a skill, an MCP server, a permission preset and a hook were placed
     under the leg's `HOME`, and none of them reached the session (4.6, 14).
@@ -952,7 +952,7 @@ round 1 (two legs, codex capped) folded 17 items into this section.
 - kiro seats and kiro fallbacks take `engine = "v3" | "v2"`. Unset means `v3`. Any other backend that sets it is
   a config error.
 - `engine = "v2"` keeps the P3 path exactly: the same launch flags, the same agent file and the same
-  `sessions/cli` record checks. P11 adds only the leg settings file, and only on versions declared for it (below).
+  `sessions/cli` record checks. P11 adds only the leg settings file (below).
 - The engine is recorded on every leg (the leg's ratification detail, its evidence row in `stats`, and
   `seats test --json`) and shown by `doctor`. It is not part of the occupant identity, as grok's `sandbox` is not
   (Q15).
@@ -988,8 +988,14 @@ refuses them). The leg keeps P3's per-leg `KIRO_HOME` and `HOME` = the seat's `a
   - `codeWhisperer.shareCodeWhispererContentWithAWS: false`.
 
   The declared table lists, per version, whether these keys are known. Only 3.5.0's `kiro-cli settings list
-  --all` was seen listing all three, so for now only 3.5.0 legs get the file, on both engines. v2 legs on 3.2.1
-  and 3.3.0 keep P3's empty settings, unchanged.
+  --all` was seen listing all three, so for now only 3.5.0 legs get the file with all three, on both engines. v2
+  legs on 3.2.1 and 3.3.0 keep P3's empty settings, unchanged.
+
+  A version the table does not list (a kiro-cli newer than the declared ones) gets the file with
+  `app.disableAutoupdates: true` and nothing else: the one-key file preflight already runs with on such a version.
+  Until 2026-12-15 those legs had no file, and kiro-cli replaced itself twice in a day of them (3.10.0 to 3.10.3
+  to 3.11.0), once in the minute a leg ran (14). The telemetry and content-sharing keys stay tied to the declared
+  table: they are written only where `settings list --all` was seen listing them and a canary ran.
 
   Every leg until now ran with an empty settings file, whose default updates the CLI on startup. kiro-cli
   replaced itself (3.3.0 to 3.5.0) during the P11 measurement. Measured on 3.5.0: kiro reads the file from
@@ -1168,7 +1174,8 @@ the failure classes below.
 - The declared table becomes per version and per engine, with the settings keys per version:
   - 3.2.1 v2 (P3), no settings file;
   - 3.3.0 v2 (P11 seat test), no settings file;
-  - 3.5.0 v2 and v3 (P11), with the settings file.
+  - 3.5.0 v2 and v3 (P11), with the settings file;
+  - a version with no row: the settings file with `app.disableAutoupdates` only, on both engines.
 - The v3 floor is 3.5.0 (Q17). A v3 seat on an older kiro-cli is refused at preflight with "update kiro-cli, or
   set engine = v2".
 - **Signed out.** Measured: v3 answers `initialize`, then fails `session/new` with RPC error -32000
@@ -2461,9 +2468,14 @@ sign-in) and two probe legs through the built adapter (0.33 credits):
   progressive-context items (`type: skill`, `scope: global`, origin `user`), and the gate refused all six legs
   before the prompt. With an `auth_home` holding no such folder the gate passed.
 - **Self-update.** Preflight saw 3.10.0 in the first round and 3.10.3 in the next; after the first probe leg the
-  binary was 3.11.0, replaced in the minute that leg ran. A leg on an undeclared version has no settings file
-  (4.6), so kiro's default update on startup applies. On 3.11.0 `settings list --all` lists the three keys and
-  `settings app.disableAutoupdates` answers `true (global)` from a `KIRO_HOME` holding the file. Not changed here.
+  binary was 3.11.0, replaced in the minute that leg ran. A leg on an undeclared version had no settings file
+  then, so kiro's default update on startup applied. On 3.11.0 `settings list --all` lists the three keys and
+  `settings app.disableAutoupdates` answers `true (global)` from a `KIRO_HOME` holding the file. Changed after
+  these measurements (4.6): a leg on a version the table does not list now gets `app.disableAutoupdates: true`.
+  One leg then ran with it on 3.11.0 (claude-haiku-4.5, 0.02 credits): kiro answered `true (global)` for the leg's
+  `KIRO_HOME`, the file was unchanged after the leg, 52 of 53 checks passed (the model wrote text before the NONCE
+  line), and the binary's hash was the same before and after. Whether the setting stops a pending update is still
+  not measured: none was known to be pending.
 - **3.11.0.** One probe leg: every record check passed (the user agent, three reads in one step reported as one
   `read_file`); the leg itself was `empty` (the model wrote text before the NONCE line).
 
