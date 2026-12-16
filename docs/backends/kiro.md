@@ -19,8 +19,8 @@ default for new installs); the v2 engine stays supported with `engine = "v2"`. L
 - A kiro seat or fallback with no `engine` runs v3. **An existing kiro seat with no `engine` moves to v3 with this
   release.** `doctor` prints each kiro seat's engine (`v3 (the default ...)` or `v2 (engine = "v2")`).
 - `engine = "v2"` keeps the v2 path exactly as before: the same launch flags, the same agent profile and the same
-  session-record checks. What a v2 leg launches and checks changes only by the leg settings file, on the versions that
-  declare it (below); preflight's own kiro-cli commands now run on a scratch `KIRO_HOME` for both engines.
+  session-record checks. What a v2 leg launches and checks changes only by the leg settings file (below);
+  preflight's own kiro-cli commands now run on a scratch `KIRO_HOME` for both engines.
 - v3 needs kiro-cli 3.5.0 or later. A v3 seat on an older kiro-cli is refused at preflight with "update kiro-cli, or
   set engine = v2". On a version newer than the tested ones `doctor` warns and the same checks apply; what was
   measured on 3.10 and 3.11 is [below](#newer-versions-310-and-311-measured-not-declared).
@@ -85,7 +85,10 @@ config, permission presets and other agents never reach it. The engine writes in
   file from the leg's `KIRO_HOME` (measured: `kiro-cli settings app.disableAutoupdates` answers `true (global)`).
   Without it, kiro-cli's default updates itself on startup (it replaced itself from 3.3.0 to 3.5.0 between two
   measured runs). Whether the setting stops an update is not measured: no update was pending. 3.2.1 and 3.3.0 legs
-  run with no settings file, as before.
+  run with no settings file, as before. On a version the adapter does not list (today: anything newer than 3.5.0,
+  and the versions between the listed ones, such as 3.4) the leg's file holds `app.disableAutoupdates: true` and nothing else, the same file preflight runs with: legs on
+  3.10 ran with no file while kiro-cli replaced itself twice. The other two keys are written only where they were
+  measured.
 
 The engine is the ACP client: it declares no filesystem or terminal capability, opens the session in the review root
 with no MCP servers, and rejects every permission request except a read whose every path is inside the root by
@@ -155,9 +158,9 @@ caught, but an unreported reroute inside a turn would go unseen on v3.
 
 ## Newer versions: 3.10 and 3.11 (measured, not declared)
 
-kiro-cli 3.10.0, 3.10.3 and 3.11.0 are newer than the tested versions: `doctor` warns, the leg gets no settings file,
-and the same checks apply. Measured on 2026-12-15 on 44 legs (two logins: a Builder ID login in an `auth_home`, and a
-GitHub sign-in; one leg on 3.11.0):
+kiro-cli 3.10.0, 3.10.3 and 3.11.0 are newer than the tested versions: `doctor` warns, the leg's settings file holds
+only `app.disableAutoupdates: true`, and the same checks apply. Measured on 2026-12-15 on 44 legs, which ran with no
+settings file (two logins: a Builder ID login in an `auth_home`, and a GitHub sign-in; one leg on 3.11.0):
 
 - **What the adapter now reads.** A GitHub sign-in (the token row `kirocli:social:token`). The user agent with the
   client's name in it (`KiroCLI/3.10.3 md/clientName-sabotage-council KAS/...`, on an account with kiro's
@@ -176,9 +179,11 @@ GitHub sign-in; one leg on 3.11.0):
   progressive-context items, and the gate refused the leg before the prompt (`setup`, nothing spent). An `auth_home`
   whose directory has no `.agents/skills` passed the gate.
 - **kiro-cli updated itself twice that day** (3.10.0 to 3.10.3 to 3.11.0). The second replacement happened in the
-  minute a leg ran: a leg on an undeclared version has no settings file, and kiro's default updates on startup. On
-  3.11.0 `kiro-cli settings list --all` still lists the three keys, and the file is still read from `KIRO_HOME`.
-  Writing it on newer versions is not done yet.
+  minute a leg ran: those legs had no settings file, and kiro's default updates on startup. A leg on such a version
+  now gets the file with `app.disableAutoupdates: true`. One leg ran with it on 3.11.0: kiro answered `true (global)`
+  for the leg's `KIRO_HOME`, the leg's records passed every check, and the binary was the same file before and after.
+  Whether the setting stops a pending update is still not measured. 3.11.0 also lists the telemetry and
+  content-sharing keys; they are written only on 3.5.0 until a newer version is declared.
 
 ## What `pending` means
 

@@ -237,7 +237,7 @@ export function createKiroAdapter(options: KiroAdapterOptions = {}): SeatAdapter
       const home = kiroHome(o.authHome, sourceEnv);
       if (home === null) throw new Error('no HOME for kiro-cli');
       const engine = kiroEngine(o.engine);
-      // The leg settings file, on the versions that declare its keys (4.6): both engines.
+      // The leg settings file (4.6), both engines: a declared version's keys, or the update key alone on an unlisted one.
       const settings = kiroSettingsText(pre.cliVersion);
       if (settings !== null) writeKiroSettings(files.kiroHome, settings);
       const env = kiroEnv(sourceEnv, home, files, kiroEnvAllow(o.authHome));

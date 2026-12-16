@@ -273,7 +273,13 @@ export async function kiroPreflight(o: Occupant, options: KiroPreflightOptions):
       fail('isolation', `the v3 agent file reads back as sha256 ${agentHash.slice(0, 16)}, not the declared ${KIRO_V3_AGENT_SHA256.slice(0, 16)}`);
       return result(false, 'setup', 'v3 agent file hash', cliVersion);
     }
-    const settingsNote = settings !== null ? `; legs on ${cliVersion} get settings/cli.json (${(kiroDeclKeys(cliVersion) ?? []).join(', ')})` : `; ${cliVersion} declares no leg settings file`;
+    const declared = kiroDeclKeys(cliVersion);
+    const settingsNote =
+      settings === null
+        ? `; ${cliVersion} declares no leg settings file`
+        : declared !== null
+          ? `; legs on ${cliVersion} get settings/cli.json (${declared.join(', ')})`
+          : `; legs on ${cliVersion} get settings/cli.json with app.disableAutoupdates only (not a declared version)`;
     checks.push({
       name: 'isolation',
       status: 'ok',

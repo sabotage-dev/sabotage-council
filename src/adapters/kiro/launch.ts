@@ -83,7 +83,7 @@ export interface KiroLegFiles {
   process: string;
   kiroHome: string;
   profile: string;
-  /** `$KIRO_HOME/settings/cli.json` (written on versions that declare settings keys, 4.6). */
+  /** `$KIRO_HOME/settings/cli.json` (written on versions that declare settings keys and on unlisted versions, 4.6). */
   settings: string;
 }
 

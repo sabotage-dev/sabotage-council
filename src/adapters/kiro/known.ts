@@ -73,15 +73,28 @@ export function kiroEngineDecl(version: string | null, engine: KiroEngine): { en
   return kiroDecl(version)?.engines[engine] ?? null;
 }
 
-/** The leg settings file for a version: its JSON text, or null when the version declares no settings keys. */
+/**
+ * The leg settings file for a version: its JSON text, or null for none. A declared version gets the keys it declares
+ * (none on 3.2.1 and 3.3.0, as before). A version the table does not list gets the one-key file preflight runs with
+ * (KIRO_UPDATE_OFF_TEXT): with no file kiro's default updates the CLI on startup, and legs on 3.10.0 and 3.10.3 ran
+ * that way while kiro-cli replaced itself twice, once in the minute a leg ran (2026-12-15). 3.11.0 lists the key and
+ * reads the file from `KIRO_HOME`. What any other unlisted version does with it, older or newer, is not measured;
+ * preflight's `--version` already runs with this key on every version, and 3.5.0 ignores a key it does not know.
+ */
 export function kiroSettingsText(version: string | null): string | null {
-  const keys = kiroDecl(version)?.settings ?? null;
+  if (version === null) return null;
+  const decl = kiroDecl(version);
+  if (decl === null) return KIRO_UPDATE_OFF_TEXT;
+  const keys = decl.settings;
   if (keys === null) return null;
   const values: Record<string, boolean> = { 'app.disableAutoupdates': true, 'telemetry.enabled': false, 'codeWhisperer.shareCodeWhispererContentWithAWS': false };
   return `${JSON.stringify(Object.fromEntries(keys.map((k) => [k, values[k] ?? false])), null, 2)}\n`;
 }
 
-/** The one-key settings file preflight's `--version` runs with, and any version that declares no settings keys. */
+/**
+ * The one-key settings file: preflight's `--version` runs with it, its model listing does on a version that declares
+ * no settings keys, and a leg does on a version the table does not list.
+ */
 export const KIRO_UPDATE_OFF_TEXT = `${JSON.stringify({ 'app.disableAutoupdates': true }, null, 2)}\n`;
 
 /** The council agent's name, in `$KIRO_HOME/agents/<name>.json`. */
