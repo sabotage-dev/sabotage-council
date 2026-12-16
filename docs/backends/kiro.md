@@ -85,8 +85,8 @@ config, permission presets and other agents never reach it. The engine writes in
   file from the leg's `KIRO_HOME` (measured: `kiro-cli settings app.disableAutoupdates` answers `true (global)`).
   Without it, kiro-cli's default updates itself on startup (it replaced itself from 3.3.0 to 3.5.0 between two
   measured runs). Whether the setting stops an update is not measured: no update was pending. 3.2.1 and 3.3.0 legs
-  run with no settings file, as before. On a version the adapter does not list (today, anything newer than 3.5.0)
-  the leg's file holds `app.disableAutoupdates: true` and nothing else, the same file preflight runs with: legs on
+  run with no settings file, as before. On a version the adapter does not list (today: anything newer than 3.5.0,
+  and the versions between the listed ones, such as 3.4) the leg's file holds `app.disableAutoupdates: true` and nothing else, the same file preflight runs with: legs on
   3.10 ran with no file while kiro-cli replaced itself twice. The other two keys are written only where they were
   measured.
 

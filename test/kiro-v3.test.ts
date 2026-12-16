@@ -632,6 +632,7 @@ describe('v2 and versions (P11 row)', () => {
     ['v3 on 3.6.0 (undeclared: the update key only)', {}, '3.6.0', true],
     ['v3 on 3.11.0 (undeclared: the update key only)', {}, '3.11.0', true],
     ['v2 on 3.11.0 (undeclared: the update key only)', { engine: 'v2' }, '3.11.0', true],
+    ['v2 on 3.4.0 (undeclared, between the listed versions: the update key only)', { engine: 'v2' }, '3.4.0', true],
   ])('the leg settings file: the declared keys, and only the update key on a version the table does not list: %s', async (_what, extra, version, written) => {
     const occupant = o(extra);
     const ctx = v3Ctx();
@@ -649,7 +650,7 @@ describe('v2 and versions (P11 row)', () => {
     expect(handle.data['engine']).toBe(extra.engine ?? 'v3');
     expect(pre.data['engine']).toBe(extra.engine ?? 'v3');
     const isolation = pre.checks.find((c) => c.name === 'isolation')?.detail ?? '';
-    if (version === '3.6.0' || version === '3.11.0') {
+    if (['3.4.0', '3.6.0', '3.11.0'].includes(version)) {
       expect(pre.checks.find((c) => c.name === 'version')?.status).toBe('warn');
       expect(readFileSync(settings, 'utf8')).toBe(KIRO_UPDATE_OFF_TEXT);
       expect(isolation).toContain(`legs on ${version} get settings/cli.json with app.disableAutoupdates only (not a declared version)`);
@@ -672,7 +673,8 @@ describe('v2 and versions (P11 row)', () => {
     expect(v?.kiroHome).not.toBe(occupant.authHome);
     expect(v?.home).toBe(occupant.authHome);
     expect(list?.kiroHome).toBe(v?.kiroHome);
-    // --version: only app.disableAutoupdates; the listing: the version's declared file, else the same one key.
+    // --version: only app.disableAutoupdates; the listing: the version's own file (the same one key on an unlisted
+    // version), and that one key too where a declared version has no file.
     expect(v?.settings).toBe(KIRO_UPDATE_OFF_TEXT);
     expect(v?.files).toEqual(['settings/cli.json']);
     expect(list?.settings).toBe(listSettings ?? KIRO_UPDATE_OFF_TEXT);

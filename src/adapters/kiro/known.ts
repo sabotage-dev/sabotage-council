@@ -78,7 +78,8 @@ export function kiroEngineDecl(version: string | null, engine: KiroEngine): { en
  * (none on 3.2.1 and 3.3.0, as before). A version the table does not list gets the one-key file preflight runs with
  * (KIRO_UPDATE_OFF_TEXT): with no file kiro's default updates the CLI on startup, and legs on 3.10.0 and 3.10.3 ran
  * that way while kiro-cli replaced itself twice, once in the minute a leg ran (2026-12-15). 3.11.0 lists the key and
- * reads the file from `KIRO_HOME`; what a later version does with it is not measured (3.5.0 ignores an unknown key).
+ * reads the file from `KIRO_HOME`. What any other unlisted version does with it, older or newer, is not measured;
+ * preflight's `--version` already runs with this key on every version, and 3.5.0 ignores a key it does not know.
  */
 export function kiroSettingsText(version: string | null): string | null {
   if (version === null) return null;

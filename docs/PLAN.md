@@ -991,7 +991,7 @@ refuses them). The leg keeps P3's per-leg `KIRO_HOME` and `HOME` = the seat's `a
   --all` was seen listing all three, so for now only 3.5.0 legs get the file with all three, on both engines. v2
   legs on 3.2.1 and 3.3.0 keep P3's empty settings, unchanged.
 
-  A version the table does not list (a kiro-cli newer than the declared ones) gets the file with
+  A version the table does not list (a kiro-cli newer than the declared ones, or one between them) gets the file with
   `app.disableAutoupdates: true` and nothing else: the one-key file preflight already runs with on such a version.
   Until 2026-12-15 those legs had no file, and kiro-cli replaced itself twice in a day of them (3.10.0 to 3.10.3
   to 3.11.0), once in the minute a leg ran (14). The telemetry and content-sharing keys stay tied to the declared
