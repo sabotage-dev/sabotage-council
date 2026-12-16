@@ -432,6 +432,22 @@ describe('kiro units', () => {
     expect(state).toEqual({ present: true, expiresAt: FUTURE, expired: false, refreshToken: true, problem: null });
     expect(kiroTokenStore('/h', 'linux')).toBe('/h/.local/share/kiro-cli/data.sqlite3');
   });
+  it('reads a social sign-in row as a sign-in, and the Builder ID row when both exist', () => {
+    const storeOf = (rows: Array<[string, Record<string, unknown>]>): string => {
+      const store = kiroTokenStore(scratch('sc-kiro-home-'), 'darwin');
+      mkdirSync(join(store, '..'), { recursive: true });
+      const db = new (sqlite().DatabaseSync)(store);
+      db.exec('CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT)');
+      for (const [key, value] of rows) db.prepare('INSERT INTO auth_kv (key, value) VALUES (?, ?)').run(key, JSON.stringify(value));
+      db.close();
+      return store;
+    };
+    const social = { access_token: 'never-read', expires_at: FUTURE, refresh_token: 'never-read', provider: 'never-read', profile_arn: 'never-read' };
+    const registration: [string, Record<string, unknown>] = ['kirocli:odic:device-registration', { client_id: 'never-read', expires_at: FUTURE }];
+    expect(readTokenState(storeOf([registration, ['kirocli:social:token', social]]))).toEqual({ present: true, expiresAt: FUTURE, expired: false, refreshToken: true, problem: null });
+    expect(readTokenState(storeOf([['kirocli:social:token', social], ['kirocli:odic:token', { ...GOOD_TOKEN, expires_at: PAST }]]))).toEqual({ present: true, expiresAt: PAST, expired: true, refreshToken: true, problem: null });
+    expect(readTokenState(storeOf([registration]))).toMatchObject({ present: false, problem: 'no sign-in token in the store' });
+  });
   it('selects the expiry and the refresh-token presence in SQL: no token value reaches the engine', () => {
     // The stored value is JSON5 (unquoted keys, a comment, a trailing comma): SQLite's JSON functions read it and
     // JSON.parse refuses it, so code that parsed the whole value in the engine would report the store unreadable.

@@ -1006,9 +1006,10 @@ settings:
 
 So every preflight launch on 3.5.0 carries the setting (whether it stops a pending update is not measured, 14). On
 older versions it is no worse than P3, whose preflight ran under the user's own settings. Each leg records the version it actually ran, from the `KiroCLI/<version> KAS/<version>` user agent in
-its own `KIRO_HOME/logs/*/kiro.log` (measured on 3.5.0: `KiroCLI/3.5.0 KAS/0.66.119`). A version that differs
-from preflight's, or no such line, fails the leg (`setup`). The v3 `initialize` result names no version when
-signed in.
+its own `KIRO_HOME/logs/*/kiro.log` (measured on 3.5.0: `KiroCLI/3.5.0 KAS/0.66.119`; on 3.10.3, for an account
+with kiro's `user_agent_refactoring_enabled` flag: `KiroCLI/3.10.3 md/clientName-sabotage-council KAS/0.66.168`, so
+`md/<word>` entries may stand between the two). A version that differs from preflight's, or no such line, fails the
+leg (`setup`). The v3 `initialize` result names no version when signed in.
 
 **Before the prompt (v3).** P11 adds a pre-prompt gate to the ACP client: an adapter hook that reads the session's
 notifications, which may refuse the leg before `session/prompt` is sent. The ACP log reader keeps every `_kiro/*`
@@ -1131,10 +1132,14 @@ the failure classes below.
   - credits = the sum of `promptTurnSummaries[].usage`, with kiro's `creditSplit`, which counts the auxiliary
     title call outside the turn, recorded beside it. A `creditSplit.delegated` above zero means kiro handed work
     to another agent, whose tool calls the stream does not show, so it is `contaminated` (measured: `0`);
-  - every entry of `promptTurnSummaries[].usedTools`, in order, matched one for one to a `tool_call` the client
-    saw. The names map by title (`read_file` to `Read File`, `grep_search` to `Grep Search`, `list_directory`
-    to `List Directory`, `file_search` to `File Search`, `load_resource` to `Load Resource`). An extra, missing
-    or unmatched name is `contaminated`.
+  - every entry of `promptTurnSummaries[].usedTools`, in order, matched to the `tool_call`s the client saw, each
+    tool once per model step. A step is a run of calls, in the stream's order, that share a `responseMessageId`
+    in `messages.jsonl`; a call with none is a step of its own, and ends the run before it (measured on 3.10.3:
+    seven reads sent in three steps are three `read_file`; every 3.5.0 recording has one call per step, so there
+    the match is one for one). The names map by title
+    (`read_file` to `Read File`, `grep_search` to `Grep Search`, `list_directory` to `List Directory`,
+    `file_search` to `File Search`, `load_resource` to `Load Resource`). An extra, missing or unmatched name is
+    `contaminated`.
 - **From kiro's files under the leg's `KIRO_HOME`.** These are read after the agent exits (measured:
   `session.json` was last written 13 ms after `turn_end`).
   - `session.json` at `sessions/*/<session id>/session.json`: exactly one, found by session id. It must show:
@@ -1145,8 +1150,10 @@ the failure classes below.
     - `autopilot` = `false`.
   - `messages.jsonl` beside it. It must hold at least one `agent_note` reading "The current model is <id>.",
     and every such note, the last included, must name the pin. Its `tool_call` entries must agree with the
-    stream's by id and name, and its `tool_result` status with the stream's terminal status (`approved` with
-    `completed`, `denied` with `failed`).
+    stream's by id and name, and its `tool_result` status with the stream's terminal status: `approved` with
+    `completed` when `success` is true and with `failed` otherwise, never for a call the client rejected; `denied`
+    with `failed` after the client's rejection; and, measured on 3.10.3, `failed` with `failed` and `success: false`
+    for a call that ran and failed, never one the client rejected.
   - Both preset stores, re-read: each missing or with no presets. A store the leg created is allowed only when
     empty.
 
@@ -2417,6 +2424,48 @@ Settled by P4 (grok 1.0.70 on the owner's grok.com login; opencode 2.2.7 on its 
 
 Settled by P2: `claude --restricted` confines Glob and Grep as well as Read (the canary, 5.2), and
 `--setting-sources ""` drops installed-plugin tools while keeping the user's own login (4.2).
+
+Measured after P11 (kiro-cli 3.10.0, 3.10.3 and 3.11.0, 2026-12-15, the owner's machine; none is a declared
+version). The legs are the 42 of the council rounds on the sandbox's five pull requests (196 tool calls; six models
+on a Builder ID login in an `auth_home`, and two rounds of gpt-5.6-sol, claude-sonnet-5.5 and grok-4.7 on a GitHub
+sign-in) and two probe legs through the built adapter (0.33 credits):
+
+- **Sign-in.** A GitHub sign-in is the `auth_kv` row `kirocli:social:token`, with the same `expires_at` and
+  `refresh_token` fields as the Builder ID row `kirocli:odic:token` (key names and those two fields only; each
+  store held one of the two). Preflight read only the Builder ID row and reported the GitHub login as not logged
+  in. It now reads either.
+- **User agent.** The GitHub account's legs logged `KiroCLI/3.10.3 md/clientName-sabotage-council KAS/0.66.168`
+  (its feature flags include `user_agent_refactoring_enabled`); the Builder ID account's legs, on 3.10.0 and
+  3.10.3, logged the plain `KiroCLI/<version> KAS/<version>` form that 3.5.0 logs. `leg-version` found no version
+  in the first form and failed on all six of those legs.
+- **`usedTools`.** One entry per tool per model step. The 37 legs with one call per step matched one for one; the
+  five with several calls in a step did not, and four of them are explained by the steps in `messages.jsonl`
+  (`responseMessageId`). The fifth called tools kiro does not offer, which carry no step. A probe leg with two
+  reads and a Load Resource in one step reported `read_file, load_resource`.
+- **A call that ran and failed.** Ten such calls (seven reads of a missing path or of a directory, and three Load
+  Resource calls with guessed ids) are `tool_result` `failed` with `success: false`, and `failed` in the stream.
+  `messages-calls` knew only `approved` and `denied`.
+- **Replay.** The nine recorded legs of the three rounds whose roots still existed were ratified again from
+  their records, with nothing spent. The unchanged adapter gave the recorded outcome on all nine. With the three
+  changes, the seven legs that had failed only on these records pass; the leg that passed still passes; the leg
+  that called `list_directory` and `run_command` still fails on six checks (`contaminated`).
+- **Unchanged from 3.5.0.** An outside read asked, the client rejected it, and kiro reported the same notice, with
+  `tool_result` `denied` (one probe leg, which ratified). The gate, the pins, `session.json` and the credit
+  records passed their checks unchanged on every leg that reached the prompt.
+- **No search or listing ran.** The only calls that ran were `Read File`. `list_directory` and `run_command`
+  returned 'Tool "<name>" is not available.' with no `rawInput` and no `toolOrigin`; three `load_resource` calls
+  for `tool::grep`, `tool::find` and `tool::ls` returned the catalogue error. Asked for its tools, claude-haiku-4.5
+  on 3.11.0 named `read_file` and `load_resource` and a catalogue with no entries (a model's report). On 3.5.0 the
+  same agent file gave Grep Search, File Search and List Directory.
+- **Skills under `HOME`.** With no `auth_home` (two rounds), kiro listed five skills from `~/.agents/skills` as
+  progressive-context items (`type: skill`, `scope: global`, origin `user`), and the gate refused all six legs
+  before the prompt. With an `auth_home` holding no such folder the gate passed.
+- **Self-update.** Preflight saw 3.10.0 in the first round and 3.10.3 in the next; after the first probe leg the
+  binary was 3.11.0, replaced in the minute that leg ran. A leg on an undeclared version has no settings file
+  (4.6), so kiro's default update on startup applies. On 3.11.0 `settings list --all` lists the three keys and
+  `settings app.disableAutoupdates` answers `true (global)` from a `KIRO_HOME` holding the file. Not changed here.
+- **3.11.0.** One probe leg: every record check passed (the user agent, three reads in one step reported as one
+  `read_file`); the leg itself was `empty` (the model wrote text before the NONCE line).
 
 Settled by P7 (claude 2.1.325, the owner's personal login, 2026-11-13):
 

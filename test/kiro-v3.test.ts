@@ -16,7 +16,9 @@ import {
   kiroSettingsText,
   kiroV3Policy,
   kiroV3Ran,
+  legVersions,
   noPresets,
+  usedToolsExpected,
 } from '../src/adapters/kiro/index.js';
 import type { Occupant } from '../src/adapters/types.js';
 import type { KnownToolCall } from '../src/transport/acp.js';
@@ -27,6 +29,7 @@ import {
   FAKE_V3,
   GATE,
   LOG_LINE,
+  LOG_LINE_3_10,
   NONCE_CHUNK,
   SIGNED_OUT,
   V3_MODEL,
@@ -124,6 +127,38 @@ describe('ratifies (P11 row)', () => {
     expect(readFileSync(run.handle.files['profile'] ?? '')).toEqual(AGENT_FILE_BYTES);
     expect(JSON.parse(readFileSync(run.handle.files['settings'] ?? '', 'utf8'))).toEqual({ 'app.disableAutoupdates': true, 'telemetry.enabled': false, 'codeWhisperer.shareCodeWhispererContentWithAWS': false });
     expect(run.handle.data['agentHash']).toBe(KIRO_V3_AGENT_SHA256);
+  });
+
+  /*
+   * kiro-cli 3.10.3 (measured 2026-12-15 on recorded legs; not a declared version, so preflight warns and the leg has no
+   * settings file). The three records below failed legs whose every read was inside the root.
+   */
+  it('3.10.3: the user agent with the client name between KiroCLI and KAS', async () => {
+    const run = await launchV3(v3Case({ ...happyCase(), log: LOG_LINE_3_10 }), { version: '3.10.3' });
+    expect(run.failed).toEqual([]);
+    expect(run.r).toMatchObject({ status: 'PASS', cliVersion: '3.10.3' });
+    expect(run.r.checks.find((c) => c.name === 'leg-version')?.detail).toBe('the leg ran KiroCLI 3.10.3 (KAS 0.66.168); preflight saw 3.10.3');
+    expect(run.pre.checks.find((c) => c.name === 'version')).toMatchObject({ status: 'warn' });
+  });
+
+  it('3.10.3: reads sent together in one model step are one usedTools entry', async () => {
+    // Recorded: seven reads in three steps (1, 2 and 4 calls), reported as three `read_file`.
+    const ids = ['t1', 't2', 't3', 't4', 't5', 't6', 't7'];
+    const body = ids.flatMap((id) => READ_NOTES(id));
+    const stepOf = { t1: 'm1', t2: 'm2', t3: 'm2', t4: 'm3', t5: 'm3', t6: 'm3', t7: 'm3' };
+    const steps = turn(body, { usedTools: ['read_file', 'read_file', 'read_file'] });
+    const run = await launchV3(v3Case({ steps, messages: messagesFor(steps, { stepOf }) }), { version: '3.10.3' });
+    expect(run.failed).toEqual([]);
+    expect(run.r.status).toBe('PASS');
+    expect(run.r.checks.find((c) => c.name === 'used-tools')?.detail).toBe('usedTools matched each tool once per model step (7 calls): read_file, read_file, read_file');
+  });
+
+  it('3.10.3: a read that ran and failed is recorded `failed`, in the stream and in messages.jsonl', async () => {
+    const missing = call('t2', 'Read File', 'read', { path: '${CWD}/GONE.md' }, { locations: [{ path: '${CWD}/GONE.md' }], failed: true, output: "Caught error reading: ENOENT: no such file or directory, stat '${CWD}/GONE.md'" });
+    const steps = turn([...READ_NOTES('t1'), ...missing]);
+    const run = await launchV3(v3Case({ steps, messages: messagesFor(steps, { stepOf: { t1: 'm1', t2: 'm2' }, ranFailed: 'failed' }) }), { version: '3.10.3' });
+    expect(run.failed).toEqual([]);
+    expect(run.r.status).toBe('PASS');
   });
 
   it('a Load Resource that went in_progress then failed with the catalogue error, and a File Search', async () => {
@@ -283,6 +318,27 @@ describe('contaminated (P11 row)', () => {
     expect(run.r.failureClass).toBe('contaminated');
   });
 
+  it.each<[string, string[]]>([
+    ['fewer names than its steps', ['read_file']],
+    ['one name per call, where two calls shared a step', ['read_file', 'read_file', 'read_file']],
+    ['another tool in a step', ['read_file', 'grep_search']],
+  ])('a usedTools list with %s', async (_what, usedTools) => {
+    const body = ['t1', 't2', 't3'].flatMap((id) => READ_NOTES(id));
+    const steps = turn(body, { usedTools });
+    const run = await launchV3(v3Case({ steps, messages: messagesFor(steps, { stepOf: { t1: 'm1', t2: 'm1', t3: 'm2' } }) }));
+    expect(run.failed).toEqual(['used-tools']);
+    expect(run.r.failureClass).toBe('contaminated');
+    expect(run.r.checks.find((c) => c.name === 'used-tools')?.detail).toContain('by their steps in messages.jsonl should read [read_file, read_file]');
+  });
+
+  it('a usedTools list shorter than the calls, where messages.jsonl records no step', async () => {
+    const body = ['t1', 't2'].flatMap((id) => READ_NOTES(id));
+    const steps = turn(body, { usedTools: ['read_file'] });
+    const run = await launchV3(v3Case({ steps, messages: messagesFor(steps) }));
+    expect(run.failed).toEqual(['used-tools']);
+    expect(run.r.failureClass).toBe('contaminated');
+  });
+
   it('the recorded grep whose includePattern climbs out of the root (it ran, matched nothing)', async () => {
     const s = segments();
     const run = await launchV3(v3Case({ steps: turn([...(s['outsideGrep'] ?? [])]) }));
@@ -406,6 +462,33 @@ describe('contaminated (P11 row)', () => {
     });
     const run = await launchV3(v3Case({ steps, messages }));
     expect(run.failed).toEqual(['messages-calls']);
+  });
+
+  // `success: undefined` leaves the field out of the written row (PR #15 round 1).
+  it.each<[string, boolean, Json]>([
+    ['a call the stream completed', false, { status: 'failed', success: false }],
+    ['a call it also calls a success', true, { status: 'failed', success: true }],
+    ['a call with no success field', true, { status: 'failed', success: undefined }],
+  ])('a `failed` tool_result for %s', async (_what, streamFailed, result) => {
+    const read = call('t1', 'Read File', 'read', { path: 'NOTES.md' }, { locations: [{ path: '${CWD}/NOTES.md' }], failed: streamFailed, output: 'x' });
+    const steps = turn(read);
+    const messages = messagesFor(steps).map((r) => {
+      const p = r['payload'] as Json;
+      return p['type'] === 'tool_result' ? { ...r, payload: { ...p, ...result } } : r;
+    });
+    const run = await launchV3(v3Case({ steps, messages }));
+    expect(run.failed).toEqual(['messages-calls']);
+  });
+
+  it('a `failed` tool_result for the read the client rejected', async () => {
+    const kase = happyCase();
+    const messages = (kase.messages ?? []).map((r) => {
+      const p = r['payload'] as Json;
+      return p['type'] === 'tool_result' && p['status'] === 'denied' ? { ...r, payload: { ...p, status: 'failed' } } : r;
+    });
+    const run = await launchV3(v3Case({ ...kase, messages }));
+    expect(run.failed).toEqual(['messages-calls']);
+    expect(run.r.checks.find((c) => c.name === 'messages-calls')?.detail).toContain('after the client rejected it');
   });
 });
 
@@ -744,10 +827,41 @@ describe('v3 units', () => {
     for (const t of ['presets:\n  - name: x\n', '{"presets":[{"name":"x"}]}', 'rules: []']) expect(noPresets(t), t).toBe(false);
   });
 
+  it('usedTools by model step: each tool once per step, a call with no step a step of its own', () => {
+    const c = (name: string, step: string | null) => ({ name, step });
+    expect(usedToolsExpected([])).toEqual([]);
+    expect(usedToolsExpected([c('read_file', 'a'), c('read_file', 'a'), c('read_file', 'b')])).toEqual(['read_file', 'read_file']);
+    expect(usedToolsExpected([c('read_file', null), c('read_file', null)])).toEqual(['read_file', 'read_file']);
+    expect(usedToolsExpected([c('read_file', 'a'), c('read_file', null), c('read_file', 'a')])).toEqual(['read_file', 'read_file', 'read_file']);
+    // Recorded on 3.10.3: two reads and a Load Resource in one step are `read_file, load_resource`.
+    expect(usedToolsExpected([c('read_file', 'a'), c('read_file', 'a'), c('load_resource', 'a'), c('load_resource', 'b')])).toEqual(['read_file', 'load_resource', 'load_resource']);
+    // Not measured: a tool called again after another in the same step. The adapter expects each tool once.
+    expect(usedToolsExpected([c('read_file', 'a'), c('grep_search', 'a'), c('read_file', 'a')])).toEqual(['read_file', 'grep_search']);
+  });
+
+  it("the leg's version from its log: both user-agent forms, and only a whole one", () => {
+    const home = scratch('sc-kiro3-ua-');
+    const write = (run: string, text: string): void => {
+      mkdirSync(join(home, 'logs', run), { recursive: true });
+      writeFileSync(join(home, 'logs', run, 'kiro.log'), text);
+    };
+    write('a', LOG_LINE.split('${VERSION}').join('3.5.0'));
+    expect(legVersions(home)).toEqual({ versions: ['3.5.0'], kas: ['0.66.119'], logs: 1 });
+    write('a', LOG_LINE_3_10.split('${VERSION}').join('3.10.3'));
+    expect(legVersions(home)).toEqual({ versions: ['3.10.3'], kas: ['0.66.168'], logs: 1 });
+    write('b', 'KiroCLI/3.9.0 md/clientName-x md/other-1 KAS/0.66.1\n');
+    expect(legVersions(home).versions).toEqual(['3.10.3', '3.9.0']);
+    // Anything but `md/<word>` entries between the two is not the user agent.
+    write('a', 'KiroCLI/3.10.3 os/macos KAS/0.66.168\nKiroCLI/3.10.3 md/client"name KAS/0.66.168\nKiroCLI/3.10.3\n');
+    write('b', '');
+    expect(legVersions(home).versions).toEqual([]);
+  });
+
   it('the recorded fixtures are the measured runs, scrubbed', () => {
     const files = readdirSync(new URL('./fixtures/kiro-v3/', import.meta.url).pathname).sort();
-    expect(files).toEqual(['agent-file.json', 'followup.json', 'gate.json', 'happy.json', 'kiro-log-line.txt', 'signed-out.json']);
+    expect(files).toEqual(['agent-file.json', 'followup.json', 'gate.json', 'happy.json', 'kiro-log-line-3.10.3.txt', 'kiro-log-line.txt', 'signed-out.json']);
     expect(LOG_LINE).toContain('KiroCLI/${VERSION} KAS/0.66.119');
+    expect(LOG_LINE_3_10).toContain('KiroCLI/${VERSION} md/clientName-sabotage-council KAS/0.66.168');
     expect(happySteps().length).toBeGreaterThan(30);
   });
 });

@@ -1,0 +1,1 @@
+{"timestamp":"2026-12-15T20:36:00.087Z","level":"info","message":"userAgent.gate.decided {\"enabled\":true,\"customUserAgent\":\"KiroCLI/${VERSION} md/clientName-sabotage-council KAS/0.66.168 os/macos md/appVersion-${VERSION} app/AmazonQ-For-CLI acp-client/sabotage-council\"}"}

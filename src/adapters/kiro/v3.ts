@@ -24,6 +24,20 @@ import { KIRO_AGENT, sha256Hex } from './known.js';
  *   - after the mode pin kiro sends the offered tool tags, the preset stores, the steering documents and the
  *     available commands; the session's own record is `sessions/<hash>/<session id>/session.json` with
  *     `messages.jsonl` beside it.
+ * Facts measured on kiro-cli 3.10.0, 3.10.3 and 3.11.0 (2026-12-15: 44 legs on two accounts, one of them on 3.11.0).
+ * None is a declared version; these are the records that differ from 3.5.0's:
+ *   - the user agent in `kiro.log` reads `KiroCLI/3.10.3 md/clientName-sabotage-council KAS/0.66.168 ...` on the
+ *     account whose feature flags include `user_agent_refactoring_enabled`, and the 3.5.0 form on the other;
+ *   - `usedTools` names each tool once per model step, a step being the calls that share a `responseMessageId` in
+ *     `messages.jsonl`: seven reads sent in three steps are reported as three `read_file`, and a step of two reads
+ *     and a Load Resource as `read_file, load_resource`. Every 3.5.0 recording has one call per step, where the two
+ *     readings agree. A tool called again after another tool in the same step was not seen;
+ *   - a call that ran and failed (a read of a missing path or of a directory, a Load Resource of an unknown id) has
+ *     `tool_result` status `failed` with `success: false`, and the stream's terminal status `failed`;
+ *   - a call to a tool kiro does not offer (`list_directory`, `run_command`) is reported with no `rawInput` and no
+ *     `toolOrigin`, fails with 'Tool "<name>" is not available.', and has no `responseMessageId`. It still fails the
+ *     leg (`tool-origin`, the read set);
+ *   - an outside read asks, is rejected and reports the same notice as on 3.5.0, with `tool_result` status `denied`.
  */
 
 type Json = Record<string, unknown>;
@@ -398,7 +412,8 @@ interface Messages {
   path: string | null;
   problem: string | null;
   modelNotes: Array<string | null>;
-  calls: Map<string, { name: string | null; title: string | null }>;
+  /** `step`: the call's `responseMessageId`, the model step it was sent in (null: none recorded). */
+  calls: Map<string, { name: string | null; title: string | null; step: string | null }>;
   results: Map<string, { status: string | null; success: boolean | null }>;
   creditSplit: { main: number | null; delegated: number | null; auxiliary: number | null } | null;
 }
@@ -435,7 +450,7 @@ function readMessages(path: string | null): Messages {
       out.modelNotes.push(...(found.length > 0 ? found : [null]));
     } else if (type === 'tool_call') {
       const id = str(p['toolCallId']);
-      if (id !== null) out.calls.set(id, { name: str(p['toolName']), title: str(p['title']) });
+      if (id !== null) out.calls.set(id, { name: str(p['toolName']), title: str(p['title']), step: str(p['responseMessageId']) });
     } else if (type === 'tool_result') {
       const id = str(p['toolCallId']);
       if (id !== null) out.results.set(id, { status: str(p['status']), success: typeof p['success'] === 'boolean' ? p['success'] : null });
@@ -493,7 +508,14 @@ function sessionDirs(kiroHome: string, sessionId: string): string[] {
   return out;
 }
 
-/** The `KiroCLI/<version> KAS/<version>` user agents in the leg's `KIRO_HOME/logs/*\/kiro.log`. */
+/**
+ * kiro's user agent as its log prints it: `KiroCLI/<version> KAS/<version>` (3.5.0), or with `md/<word>` entries
+ * between the two (3.10.3 with `user_agent_refactoring_enabled`: `KiroCLI/3.10.3 md/clientName-sabotage-council
+ * KAS/0.66.168`).
+ */
+const USER_AGENT = /KiroCLI\/(\d+\.\d+\.\d+)(?:\s+md\/[A-Za-z0-9._-]+)*\s+KAS\/([0-9A-Za-z.-]+)/g;
+
+/** The `KiroCLI/<version> ... KAS/<version>` user agents in the leg's `KIRO_HOME/logs/*\/kiro.log`. */
 export function legVersions(kiroHome: string): { versions: string[]; kas: string[]; logs: number } {
   const dir = join(kiroHome, 'logs');
   const versions = new Set<string>();
@@ -510,12 +532,31 @@ export function legVersions(kiroHome: string): { versions: string[]; kas: string
     } catch {
       continue;
     }
-    for (const m of text.matchAll(/KiroCLI\/(\d+\.\d+\.\d+)\s+KAS\/([0-9A-Za-z.-]+)/g)) {
+    for (const m of text.matchAll(USER_AGENT)) {
       versions.add(m[1] ?? '');
       kas.add(m[2] ?? '');
     }
   }
   return { versions: [...versions], kas: [...kas], logs };
+}
+
+/**
+ * The `usedTools` list kiro should report for the calls the client saw, in the stream's order: each tool once per
+ * model step, in the order first called (3.10.3; the order within a step rests on one leg). A call with no recorded
+ * step is a step of its own, so a leg whose `messages.jsonl` records no steps is held to one entry per call.
+ */
+export function usedToolsExpected(calls: ReadonlyArray<{ name: string; step: string | null }>): string[] {
+  const out: string[] = [];
+  let step: string | null = null;
+  let named = new Set<string>();
+  for (const c of calls) {
+    if (c.step === null || c.step !== step) named = new Set();
+    step = c.step;
+    if (named.has(c.name)) continue;
+    named.add(c.name);
+    out.push(c.name);
+  }
+  return out;
 }
 
 /** A v3 leg's checks from the stream (beyond the common ones) and from kiro's files under the leg's KIRO_HOME. */
@@ -590,10 +631,23 @@ export function kiroV3Records(h: LegHandle, common: AcpCommonResult, kiroHome: s
   const usedTools = summaries.flatMap((s) => (Array.isArray(s['usedTools']) ? s['usedTools'].map(String) : []));
   const calls = [...log.toolCalls.values()].filter((c) => !isLoopGuard(c)).sort((a, b) => a.firstLine - b.firstLine);
   const seen = calls.map((c) => KIRO_V3_TITLES[c.titles[0] ?? ''] ?? `title:${c.titles[0] ?? '(none)'}`);
+  // kiro's own record of the turn, read here for the steps its calls were sent in (the file's own checks are below).
+  const sid = log.sessionId;
+  const dirs = sid !== null ? sessionDirs(kiroHome, sid) : [];
+  const dir = dirs.length === 1 ? (dirs[0] as string) : null;
+  const m = readMessages(dir !== null ? join(dir, 'messages.jsonl') : null);
   if (!prompted) check('used-tools', true, noTurn);
   else {
-    const same = usedTools.length === seen.length && usedTools.every((u, i) => u === seen[i]);
-    check('used-tools', same, same ? `usedTools matched one for one: ${usedTools.join(', ') || 'none'}` : `usedTools [${usedTools.join(', ')}] vs the calls the client saw [${seen.join(', ')}]`);
+    const expected = usedToolsExpected(calls.map((c, i) => ({ name: seen[i] ?? '', step: m.calls.get(c.id)?.step ?? null })));
+    const same = usedTools.length === expected.length && usedTools.every((u, i) => u === expected[i]);
+    const steps = expected.length === seen.length ? 'one for one' : `each tool once per model step (${seen.length} calls)`;
+    check(
+      'used-tools',
+      same,
+      same
+        ? `usedTools matched ${steps}: ${usedTools.join(', ') || 'none'}`
+        : `usedTools [${usedTools.join(', ')}] vs the calls the client saw [${seen.join(', ')}]${expected.length === seen.length ? '' : `, which by their steps in messages.jsonl should read [${expected.join(', ')}]`}`,
+    );
   }
 
   // Every call: a known title, a known origin; no completed Load Resource; the loop guard answered cancel.
@@ -626,9 +680,6 @@ export function kiroV3Records(h: LegHandle, common: AcpCommonResult, kiroHome: s
   check('loop-guard', guardProblems.length === 0, guards.length === 0 ? 'no loop guard' : guardProblems.length === 0 ? `${guards.length} loop-guard call(s), answered cancel` : guardProblems.join('; '));
 
   // Kiro's files under the leg's KIRO_HOME, read after the agent exited.
-  const sid = log.sessionId;
-  const dirs = sid !== null ? sessionDirs(kiroHome, sid) : [];
-  const dir = dirs.length === 1 ? (dirs[0] as string) : null;
   let session: Json | null = null;
   let sessionProblem: string | null = null;
   if (dir === null) sessionProblem = `${dirs.length} session.json for ${String(sid)} under sessions/*/ (want exactly one)`;
@@ -660,7 +711,6 @@ export function kiroV3Records(h: LegHandle, common: AcpCommonResult, kiroHome: s
       s === null ? skip : `modelId ${String(s['modelId'])}, modelNamedBy ${JSON.stringify(s['modelNamedBy'])} (want ${pin} by client)`,
     );
   }
-  const m = readMessages(dir !== null ? join(dir, 'messages.jsonl') : null);
   if (!prompted) {
     for (const name of ['messages-jsonl', 'messages-model', 'messages-calls', 'credit-split', 'credits-delegated']) check(name, true, noTurn);
   } else {
@@ -688,7 +738,15 @@ export function kiroV3Records(h: LegHandle, common: AcpCommonResult, kiroHome: s
         const rejected = c.decision === 'reject';
         if (r === undefined) disagree.push(`${c.id}: no tool_result in messages.jsonl`);
         else {
-          const statusOk = r.status === 'denied' ? rejected && terminal === 'failed' : r.status === 'approved' ? !rejected && terminal === (r.success === true ? 'completed' : 'failed') : false;
+          // `failed` (3.10.3): the call ran and failed, as a read of a missing path does; never a call the client rejected.
+          const statusOk =
+            r.status === 'denied'
+              ? rejected && terminal === 'failed'
+              : r.status === 'approved'
+                ? !rejected && terminal === (r.success === true ? 'completed' : 'failed')
+                : r.status === 'failed'
+                  ? !rejected && r.success === false && terminal === 'failed'
+                  : false;
           if (!statusOk) disagree.push(`${c.id}: tool_result ${String(r.status)} (success ${String(r.success)}) vs the stream ${String(terminal)}${rejected ? ' after the client rejected it' : ''}`);
         }
       }
